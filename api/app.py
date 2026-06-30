@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import base64
 import json
+from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 
 try:
     from api.image_transform import warp_perspective
@@ -11,6 +12,9 @@ try:
 except ModuleNotFoundError:
     from image_transform import warp_perspective
     from scan_effect import scan_document
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+FRONTEND_DIST = PROJECT_ROOT / "dist"
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
@@ -27,6 +31,10 @@ def build_image_response(image_bytes: bytes, width: int, height: int, mime_type:
     )
 
 
+def has_frontend_dist() -> bool:
+    return FRONTEND_DIST.exists() and FRONTEND_DIST.is_dir()
+
+
 @app.after_request
 def add_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
@@ -38,6 +46,25 @@ def add_cors_headers(response):
 @app.get("/health")
 def health_check():
     return jsonify({"status": "ok"})
+
+
+@app.get("/")
+def serve_index():
+    if not has_frontend_dist():
+        return jsonify({"status": "ok", "message": "前端构建产物不存在，请先执行 npm run build"}), 200
+    return send_from_directory(FRONTEND_DIST, "index.html")
+
+
+@app.get("/<path:path>")
+def serve_frontend(path: str):
+    if not has_frontend_dist():
+        return jsonify({"error": "前端构建产物不存在，请先执行 npm run build"}), 404
+
+    target_file = FRONTEND_DIST / path
+    if target_file.exists() and target_file.is_file():
+        return send_from_directory(FRONTEND_DIST, path)
+
+    return send_from_directory(FRONTEND_DIST, "index.html")
 
 
 @app.route("/api/transform", methods=["POST", "OPTIONS"])
